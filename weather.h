@@ -4,6 +4,12 @@
 #include <WiFi.h>
 #include <HTTPClient.h>
 #include <math.h>
+#include <stdlib.h>
+
+inline float normalizeTempC(float tempC)
+{
+  return (fabsf(tempC) < 0.05f) ? 0.0f : tempC;
+}
 
 struct WeatherState
 {
@@ -63,15 +69,24 @@ inline bool fetchWeather(float lat, float lon, WeatherState &state)
     return false;
   }
 
-  float parsed = payload.substring(colonIdx + 1).toFloat();
-  if (isnan(parsed) || parsed < -60.0f || parsed > 65.0f)
+  int startIdx = colonIdx + 1;
+  while (startIdx < static_cast<int>(payload.length()) &&
+         (payload[startIdx] == ' ' || payload[startIdx] == '\t'))
+  {
+    ++startIdx;
+  }
+
+  const char *numPtr = payload.c_str() + startIdx;
+  char *endPtr = nullptr;
+  float parsed = strtof(numPtr, &endPtr);
+  if (endPtr == numPtr || isnan(parsed) || parsed < -60.0f || parsed > 65.0f)
   {
     return false;
   }
 
-  state.tempC = parsed;
+  state.tempC = normalizeTempC(parsed);
   state.valid = true;
   state.lastFetchMs = millis();
-  Serial.printf("[v] Weather: %.1f C\n", state.tempC);
+  Serial.printf("[v] Weather (%.4f, %.4f): %.1f C\n", lat, lon, state.tempC);
   return true;
 }

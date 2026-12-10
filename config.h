@@ -21,6 +21,7 @@ struct ClockConfig
   bool showWeatherPeriodic = false;
   uint16_t countdownSeconds = 300;
   bool weatherEnabled = true;
+  String weatherCity = "Madrid";
   float weatherLat = 40.4168f;
   float weatherLon = -3.7038f;
 };
@@ -63,6 +64,11 @@ inline void sanitizeConfig(ClockConfig &cfg)
     cfg.nightBrightness = 15;
   }
   cfg.countdownSeconds = static_cast<uint16_t>(clampInt32(cfg.countdownSeconds, 30, 5940));
+  cfg.weatherCity.trim();
+  if (cfg.weatherCity.length() > 48)
+  {
+    cfg.weatherCity = cfg.weatherCity.substring(0, 48);
+  }
   if (isnan(cfg.weatherLat) || cfg.weatherLat < -90.0f || cfg.weatherLat > 90.0f)
   {
     cfg.weatherLat = 40.4168f;
@@ -112,16 +118,18 @@ inline void loadConfig(ClockConfig &cfg)
   cfg.showWeatherPeriodic = prefs.getBool("rot_wx", false);
   cfg.countdownSeconds = prefs.getUShort("cd_secs", 300);
   cfg.weatherEnabled = prefs.getBool("wx_en", true);
+  cfg.weatherCity = prefs.getString("wx_city", "Madrid");
   cfg.weatherLat = prefs.getFloat("wx_lat", 40.4168f);
   cfg.weatherLon = prefs.getFloat("wx_lon", -3.7038f);
   prefs.end();
 
   sanitizeConfig(cfg);
-  Serial.printf("[v] Config: ssid=%s tzAuto=%d tz=%.1fh br=%u night=%d(%u->%u) rotDate=%d rotWx=%d\n",
+  Serial.printf("[v] Config: ssid=%s tzAuto=%d tz=%.1fh br=%u night=%d(%u->%u) rotDate=%d rotWx=%d city=%s\n",
                 cfg.wifiSsid.c_str(), cfg.tzAuto, cfg.tzHalfHours * 0.5f,
                 cfg.brightness, cfg.nightModeEnabled,
                 cfg.nightStartHour, cfg.nightEndHour,
-                cfg.showDatePeriodic, cfg.showWeatherPeriodic);
+                cfg.showDatePeriodic, cfg.showWeatherPeriodic,
+                cfg.weatherCity.c_str());
 }
 
 inline void saveConfig(const ClockConfig &rawCfg)
@@ -178,6 +186,10 @@ inline void saveConfig(const ClockConfig &rawCfg)
   if (prefs.getBool("wx_en", true) != cfg.weatherEnabled || !prefs.isKey("wx_en"))
   {
     prefs.putBool("wx_en", cfg.weatherEnabled);
+  }
+  if (prefs.getString("wx_city", "Madrid") != cfg.weatherCity || !prefs.isKey("wx_city"))
+  {
+    prefs.putString("wx_city", cfg.weatherCity);
   }
   if (fabsf(prefs.getFloat("wx_lat", 40.4168f) - cfg.weatherLat) > 0.0001f || !prefs.isKey("wx_lat"))
   {

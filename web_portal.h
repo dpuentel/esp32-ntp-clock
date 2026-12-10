@@ -90,6 +90,10 @@ button.pri:hover{opacity:.9}
 .prog{width:100%;height:10px;background:#0d1117;border:1px solid var(--bd);border-radius:999px;overflow:hidden;display:none}
 .prog>div{height:100%;width:0;background:var(--ok);transition:width .15s}
 .msg{font-size:.85rem;color:var(--ok);min-height:1.2em}
+.wx-res{display:flex;flex-direction:column;gap:6px;margin-bottom:10px}
+.wx-item{width:100%;text-align:left;background:#0d1117;padding:8px 10px}
+.wx-item:hover{background:#21262d}
+.wx-sub{display:block;font-size:.8rem;color:var(--mut)}
 </style>
 </head>
 <body>
@@ -152,6 +156,18 @@ button.pri:hover{opacity:.9}
       <label class="chk"><input id="rotDate" type="checkbox"> Alternar fecha en :30</label>
       <label class="chk"><input id="rotWx" type="checkbox"> Alternar clima en :45</label>
       <label class="chk"><input id="wxEn" type="checkbox"> Clima Open-Meteo</label>
+    </div>
+    <div class="row">
+      <input id="wxSearch" type="text" placeholder="Buscar ciudad o CP (ej. 28001, Bilbao)..." style="flex:1;min-width:200px" onkeydown="if(event.key==='Enter'){event.preventDefault();searchCity();}">
+      <select id="wxCountry" title="País">
+        <option value="ES" selected>España (ES)</option>
+        <option value="">Todo el mundo</option>
+      </select>
+      <button type="button" onclick="searchCity()">Buscar ciudad/CP</button>
+    </div>
+    <div id="wxResults" class="wx-res"></div>
+    <div class="grid">
+      <label>Ciudad <input id="wxCity" type="text" maxlength="48" placeholder="Madrid"></label>
       <label>Latitud <input id="wxLat" type="number" step="0.0001"></label>
       <label>Longitud <input id="wxLon" type="number" step="0.0001"></label>
     </div>
@@ -192,7 +208,8 @@ async function refresh(){
   try{
     const s=await (await fetch('/api/status')).json();
     $('clk').textContent=s.time;
-    const wx=s.weatherValid?`${s.tempC.toFixed(1)} °C`:'N/D';
+    const city=s.weatherCity?` (${s.weatherCity})`:'';
+    const wx=s.weatherValid?`${s.tempC.toFixed(1)} °C${city}`:`N/D${city}`;
     $('dt').textContent=`Fecha: ${s.date} | Clima: ${wx}`;
     $('bMode').textContent=`Modo: ${s.mode}`;
     $('bNet').textContent=s.apMode?`AP ${s.ip}`:`${s.ip} (${s.rssi} dBm)`;
@@ -214,6 +231,7 @@ async function refresh(){
       $('rotDate').checked=s.showDatePeriodic;
       $('rotWx').checked=s.showWeatherPeriodic;
       $('wxEn').checked=s.weatherEnabled;
+      $('wxCity').value=s.weatherCity||'';
       $('wxLat').value=s.weatherLat;
       $('wxLon').value=s.weatherLon;
       $('wifiSsid').value=s.wifiSsid;
@@ -236,7 +254,53 @@ async function sendMsg(){
   await postForm('/api/message',{text,repeats:$('scrollRep').value||1});
   $('actionMsg').textContent='Mensaje enviado a la matriz';
 }
-async function saveCfg(){
+async function searchCity(){
+  const q=$('wxSearch').value.trim();
+  if(!q){$('cfgMsg').textContent='Escribe una ciudad o código postal';return;}
+  const cc=$('wxCountry').value;
+  const resEl=$('wxResults');
+  resEl.textContent='';
+  $('cfgMsg').textContent='Buscando...';
+  try{
+    let url=`https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(q)}&count=6&language=es`;
+    if(cc) url+=`&countryCode=${encodeURIComponent(cc)}`;
+    const r=await fetch(url);
+    if(!r.ok) throw new Error('HTTP '+r.status);
+    const d=await r.json();
+    if(!d.results||!d.results.length){
+      $('cfgMsg').textContent=`No se encontraron ciudades para "${q}"`;
+      return;
+    }
+    d.results.forEach(item=>{
+      const btn=document.createElement('button');
+      btn.type='button';
+      btn.className='wx-item';
+      const label=`${item.name}${item.country_code?', '+item.country_code:''}`.slice(0,48);
+      const title=document.createElement('strong');
+      title.textContent=item.name+(item.country_code?` (${item.country_code})`:'');
+      const parts=[item.admin2,item.admin1,item.country].filter((v,i,a)=>v&&a.indexOf(v)===i);
+      const sub=document.createElement('span');
+      sub.className='wx-sub';
+      sub.textContent=`${parts.join(', ')} · ${Number(item.latitude).toFixed(4)}, ${Number(item.longitude).toFixed(4)}`;
+      btn.appendChild(title);
+      btn.appendChild(sub);
+      btn.onclick=()=>selectCity(label,item.latitude,item.longitude);
+      resEl.appendChild(btn);
+    });
+    $('cfgMsg').textContent='Selecciona una ubicación de la lista';
+  }catch(e){
+    $('cfgMsg').textContent='Error al buscar ciudad (¿sin conexión a Internet?)';
+  }
+}
+function selectCity(label,lat,lon){
+  $('wxCity').value=label;
+  $('wxLat').value=Number(lat).toFixed(4);
+  $('wxLon').value=Number(lon).toFixed(4);
+  $('wxResults').textContent='';
+  $('wxEn').checked=true;
+  saveCfg('Ubicación guardada: '+label);
+}
+async function saveCfg(customMsg){
   await postForm('/api/config',{
     tzAuto:$('tzAuto').checked?1:0,
     tzHours:$('tzVal').value,
@@ -249,10 +313,11 @@ async function saveCfg(){
     showDatePeriodic:$('rotDate').checked?1:0,
     showWeatherPeriodic:$('rotWx').checked?1:0,
     weatherEnabled:$('wxEn').checked?1:0,
+    weatherCity:$('wxCity').value.trim(),
     weatherLat:$('wxLat').value,
     weatherLon:$('wxLon').value
   });
-  $('cfgMsg').textContent='Ajustes guardados';
+  $('cfgMsg').textContent=customMsg||'Ajustes guardados';
   loadedCfg=false;
   refresh();
 }
@@ -312,7 +377,7 @@ setInterval(refresh,3000);
     const char *modeLabel = (hooks.getModeLabel != nullptr) ? hooks.getModeLabel() : "CLCK";
 
     String json;
-    json.reserve(640);
+    json.reserve(768);
     json += "{";
     json += "\"time\":\"" + String(timeBuf) + "\",";
     json += "\"date\":\"" + String(dateBuf) + "\",";
@@ -334,6 +399,7 @@ setInterval(refresh,3000);
     json += "\"showDatePeriodic\":" + String(cfg.showDatePeriodic ? "true" : "false") + ",";
     json += "\"showWeatherPeriodic\":" + String(cfg.showWeatherPeriodic ? "true" : "false") + ",";
     json += "\"weatherEnabled\":" + String(cfg.weatherEnabled ? "true" : "false") + ",";
+    json += "\"weatherCity\":\"" + jsonEscape(cfg.weatherCity) + "\",";
     json += "\"weatherLat\":" + String(cfg.weatherLat, 4) + ",";
     json += "\"weatherLon\":" + String(cfg.weatherLon, 4) + ",";
     json += "\"wifiSsid\":\"" + jsonEscape(cfg.wifiSsid) + "\",";
@@ -395,6 +461,10 @@ setInterval(refresh,3000);
     if (server.hasArg("weatherEnabled"))
     {
       cfg.weatherEnabled = (server.arg("weatherEnabled") == "1" || server.arg("weatherEnabled") == "true");
+    }
+    if (server.hasArg("weatherCity"))
+    {
+      cfg.weatherCity = server.arg("weatherCity");
     }
     if (server.hasArg("weatherLat"))
     {

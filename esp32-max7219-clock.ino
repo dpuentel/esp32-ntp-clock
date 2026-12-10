@@ -11,6 +11,7 @@ constexpr uint32_t WIFI_PRIMARY_TIMEOUT_MS = 10000;
 constexpr uint32_t WIFI_FALLBACK_TIMEOUT_MS = 12000;
 constexpr uint32_t NTP_BOOT_WAIT_MS = 4000;
 constexpr uint32_t WEATHER_REFRESH_INTERVAL_MS = 20UL * 60UL * 1000UL;
+constexpr uint32_t WEATHER_RETRY_INTERVAL_MS = 60UL * 1000UL;
 constexpr uint32_t MENU_TIMEOUT_MS = 6000;
 constexpr uint32_t NIGHT_WAKE_MS = 15000;
 
@@ -209,7 +210,7 @@ void renderClockView(bool force = false)
 
     if (cfg.showWeatherPeriodic && weather.valid && timeinfo.tm_sec >= 45 && timeinfo.tm_sec <= 47)
     {
-      snprintf(bigBuf, sizeof(bigBuf), "%.1f", weather.tempC);
+      snprintf(bigBuf, sizeof(bigBuf), "%.1f", normalizeTempC(weather.tempC));
       displayPrint(bigBuf, "*C", force);
       return;
     }
@@ -250,7 +251,7 @@ void renderWeatherView(bool force = false)
   if (weather.valid)
   {
     char bigBuf[10];
-    snprintf(bigBuf, sizeof(bigBuf), "%.1f", weather.tempC);
+    snprintf(bigBuf, sizeof(bigBuf), "%.1f", normalizeTempC(weather.tempC));
     displayPrint(bigBuf, "*C", force);
   }
   else
@@ -970,7 +971,7 @@ void updateActiveMode(uint32_t now)
       if (!apMode &&
           cfg.weatherEnabled &&
           WiFi.status() == WL_CONNECTED &&
-          (now - weather.lastAttemptMs) >= WEATHER_REFRESH_INTERVAL_MS &&
+          (now - weather.lastAttemptMs) >= (weather.valid ? WEATHER_REFRESH_INTERVAL_MS : WEATHER_RETRY_INTERVAL_MS) &&
           lastShownSec != 44 && lastShownSec != 45 && lastShownSec != 46)
       {
         fetchWeather(cfg.weatherLat, cfg.weatherLon, weather);
@@ -1090,13 +1091,18 @@ void hookApplyConfigChanges(bool tzChanged, bool weatherCoordsChanged)
   {
     applyTimezoneAndNtp();
   }
-  if (weatherCoordsChanged && cfg.weatherEnabled && !apMode)
+  if (!cfg.weatherEnabled)
   {
+    weather.valid = false;
+  }
+  else if (weatherCoordsChanged && !apMode)
+  {
+    weather.valid = false;
     fetchWeather(cfg.weatherLat, cfg.weatherLon, weather);
   }
-  if (currentMode == MODE_CLOCK)
+  if (currentMode == MODE_CLOCK || currentMode == MODE_WEATHER)
   {
-    renderClockView(true);
+    renderActiveModeView(true);
   }
   else
   {
